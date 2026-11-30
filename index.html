@@ -11,18 +11,26 @@ canvas{image-rendering:pixelated;background:#000;box-shadow:0 0 30px #000}
 #touch{position:fixed;inset:0;pointer-events:none;display:none}
 .tb{position:absolute;pointer-events:auto;width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.22);border:3px solid rgba(255,255,255,.5);color:#fff;font:bold 22px sans-serif;display:flex;align-items:center;justify-content:center;bottom:22px}
 .tb.on{background:rgba(255,220,80,.55)}
+.tb.sm{width:52px;height:52px;font-size:20px;top:10px;bottom:auto}
+#joy{position:absolute;left:24px;bottom:24px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.16);border:3px solid rgba(255,255,255,.45);pointer-events:auto;touch-action:none}
+#joy .knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(255,255,255,.55);border:3px solid rgba(255,255,255,.8);box-shadow:0 2px 8px #0006}
+#rotate{position:fixed;inset:0;background:#111;color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;font:bold 22px sans-serif;text-align:center;z-index:9;gap:18px}
+#rotate .ph{font-size:72px;animation:rot 1.6s ease-in-out infinite}
+@keyframes rot{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media (orientation:portrait){body.touch #rotate{display:flex}}
 </style>
 </head>
 <body>
 <div id="wrap"><canvas id="c" width="960" height="528"></canvas></div>
+<div id="rotate"><div class="ph">📱</div><div>휴대폰을 가로로 돌려 주세요!</div><div style="font-size:15px;opacity:.7">근육리오 대모험은 가로 화면으로 해요</div></div>
 <div id="touch">
-  <div class="tb" data-k="left" style="left:18px">◀</div>
-  <div class="tb" data-k="right" style="left:104px">▶</div>
+  <div class="tb sm" data-k="pausebtn" style="left:10px">⏸</div>
+  <div class="tb sm" data-k="homebtn" style="left:70px">🏠</div>
+  <div id="joy"><div class="knob"></div></div>
   <div class="tb" data-k="fire" style="right:190px;font-size:16px">불꽃</div>
   <div class="tb" data-k="combo" style="right:190px;bottom:110px;font-size:14px">연속<br>펀치</div>
   <div class="tb" data-k="punch" style="right:104px;bottom:70px;font-size:16px">펀치</div>
   <div class="tb" data-k="jump" style="right:18px;font-size:16px">점프</div>
-  <div class="tb" data-k="down" style="left:61px;bottom:100px">▼</div>
   <div class="tb" data-k="kick" style="right:18px;bottom:110px;font-size:14px">발차기</div>
 </div>
 <script>
@@ -89,14 +97,35 @@ addEventListener('keydown',e=>{const k=KM[e.code];if(k){if(!keys[k])pressed[k]=1
   if(e.code==='Enter')pressed.start=1; if(e.code==='KeyN')pressed.newgame=1; if(e.code==='KeyM')toggleMute(); if(e.code==='KeyP'&&state==='play')paused=!paused; audioInit();});
 addEventListener('keyup',e=>{const k=KM[e.code];if(k)keys[k]=0;});
 const touchEl=document.getElementById('touch');
-if('ontouchstart' in window||navigator.maxTouchPoints>0){touchEl.style.display='block';}
+const IS_TOUCH=('ontouchstart' in window)||navigator.maxTouchPoints>0;if(IS_TOUCH)document.body.classList.add('touch');
+function goFull(){try{const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}).catch(()=>{});}catch(e){}}
+if(IS_TOUCH)addEventListener('pointerdown',goFull,{once:true});
+// ---- 조이스틱 ----
+(function(){const joy=document.getElementById('joy'),knob=joy.querySelector('.knob');let id=null,cx=0,cy=0,downLatch=false,upLatch=false;const R=55;
+  function setK(dx,dy){knob.style.transform='translate('+dx+'px,'+dy+'px)';}
+  function move(e){if(e.pointerId!==id)return;e.preventDefault();let dx=e.clientX-cx,dy=e.clientY-cy;const d=Math.hypot(dx,dy);if(d>R){dx*=R/d;dy*=R/d;}setK(dx,dy);
+    const nx=dx/R,ny=dy/R;keys.left=nx<-0.3?1:0;keys.right=nx>0.3?1:0;keys.run=Math.abs(nx)>0.85?1:0;
+    if(ny>0.65&&Math.abs(nx)<0.7){if(!downLatch){pressed.down=1;keys.down=1;downLatch=true;}}else if(ny<0.4){downLatch=false;keys.down=0;}
+    if(ny<-0.65&&Math.abs(nx)<0.8){if(!upLatch){pressed.jump=1;upLatch=true;}keys.jump=1;}else if(ny>-0.4){upLatch=false;keys.jump=0;}}
+  function end(e){if(e.pointerId!==id)return;id=null;setK(0,0);keys.left=keys.right=keys.run=keys.down=0;if(upLatch)keys.jump=0;upLatch=downLatch=false;}
+  joy.addEventListener('pointerdown',e=>{e.preventDefault();audioInit();id=e.pointerId;try{joy.setPointerCapture(id);}catch(_){}const r=joy.getBoundingClientRect();cx=r.left+r.width/2;cy=r.top+r.height/2;move(e);});
+  joy.addEventListener('pointermove',move);joy.addEventListener('pointerup',end);joy.addEventListener('pointercancel',end);})();
+function updateTouchUI(){if(!IS_TOUCH)return;const show=['play','dead','clear','intro','rescue','fight'].includes(state);touchEl.style.display=show?'block':'none';
+  const tb=document.querySelectorAll('.tb');tb.forEach(b=>{const k=b.dataset.k;let vis=true;
+    if(state==='fight'&&(k==='fire'||k==='combo'))vis=false;
+    if(k==='fire'&&state!=='fight'&&!(P&&P.power===2))vis=false;
+    b.style.visibility=vis?'visible':'hidden';});}
 document.querySelectorAll('.tb').forEach(b=>{const k=b.dataset.k;
-  const on=e=>{e.preventDefault();audioInit();if(!keys[k])pressed[k]=1;keys[k]=1;b.classList.add('on');if(state!=='play')pressed.start=1;};
+  const on=e=>{e.preventDefault();audioInit();b.classList.add('on');
+    if(k==='pausebtn'){if(state==='play')paused=!paused;return;}
+    if(k==='homebtn'){if(state==='fight'){pressed.back=1;}else{state='title';stateT=0;paused=false;stopSong();}return;}
+    if(!keys[k])pressed[k]=1;keys[k]=1;if(state!=='play'&&state!=='fight')pressed.start=1;};
   const off=e=>{e.preventDefault();keys[k]=0;b.classList.remove('on');};
   b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off);});
 cv.addEventListener('pointerdown',e=>{audioInit();const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*VW/r.width,y=(e.clientY-r.top)*VH/r.height;
-  if(state==='title'||state==='map'||state==='fightsel'||state==='fight'||state==='shop'||state==='login'||state==='online'||state==='onwait'||state==='onjoin'){pressed.click={x,y};return;}
-  if(state==='play')return;
+  if(state==='title'||state==='map'||state==='fightsel'||(state==='fight'&&!(y<34&&x>VW-170&&x<VW-40))||state==='shop'||state==='login'||state==='online'||state==='onwait'||state==='onjoin'){pressed.click={x,y};return;}
+  if(!IS_TOUCH&&['play','fight','dead','intro','clear'].includes(state)&&y<34&&x>VW-170&&x<VW-40){if(x<VW-105){if(state==='play')paused=!paused;}else{if(state==='fight')pressed.back=1;else{state='title';stateT=0;paused=false;stopSong();}}return;}
+  if(state==='play'){if(paused)paused=false;return;}
   pressed.start=1;});
 
 // ---------- 소리 ----------
@@ -603,16 +632,16 @@ function updateBoss(){
 function maxUnlocked(){try{const v=parseInt(localStorage.getItem('muscleRioMax'));return v>0?Math.min(LAST-1,v):Math.max(0,savedStage());}catch(e){return 0;}}
 function savedStage(){try{const v=parseInt(localStorage.getItem('muscleRioStage'));return v>0&&v<LAST?v:0;}catch(e){return 0;}}
 function startGame(i){score=0;coins=loadWallet();lives=Infinity;P=newPlayer(0,0,startPower());loadLevel(i,true);state='intro';stateT=0;}
-function lobbyItems(){const sv=savedStage(),a=[];if(sv>0)a.push(['cont','▶ 이어하기  ('+(sv+1)+' 스테이지)']);a.push(['new',sv>0?'처음부터':'▶ 게임 시작']);a.push(['map','🗺 스테이지 지도']);a.push(['fight','🥊 친구랑 격투']);a.push(['shop','🛒 근육 상점']);a.push(['help','❓ 조작법']);return a;}
-function lobbyBtn(i){return {x:VW/2-170,y:170+i*42,w:340,h:37};}
+function lobbyItems(){const sv=savedStage(),a=[];if(sv>0)a.push(['cont','▶ 이어하기  ('+(sv+1)+' 스테이지)']);a.push(['new',sv>0?'처음부터':'▶ 게임 시작']);a.push(['map','🗺 스테이지 지도']);a.push(['fight','🥊 친구랑 격투']);a.push(['shop','🛒 근육 상점']);a.push(['login',NET.user?'👤 내 계정 ('+NET.user.name.slice(0,8)+')':'👤 로그인 / 게스트']);a.push(['help','❓ 조작법']);return a;}
+function lobbyBtn(i){return {x:VW/2-170,y:166+i*38,w:340,h:34};}
 function updateLobby(){const its=lobbyItems();if(lobbySel>=its.length)lobbySel=0;
-  if(lobbyHelp){if(pressed.start||pressed.space||pressed.click||pressed.back||pressed.jump)lobbyHelp=false;return;}
+  if(lobbyHelp){if(pressed.start||pressed.space||pressed.click||pressed.back||pressed.jump){lobbyHelp=false;pressed.click=null;}return;}
   if(pressed.click&&pressed.click.x>VW-230&&pressed.click.y<56){state='login';stateT=0;loginSel=0;SFX.coin();return;}
   if(pressed.mUp)lobbySel=(lobbySel+its.length-1)%its.length;if(pressed.mDown)lobbySel=(lobbySel+1)%its.length;
   let pick=-1;if(pressed.start||pressed.space)pick=lobbySel;
   if(pressed.click){const c=pressed.click;its.forEach((_,i)=>{const b=lobbyBtn(i);if(c.x>b.x&&c.x<b.x+b.w&&c.y>b.y&&c.y<b.y+b.h)pick=i;});}
   if(pick<0)return;lobbySel=pick;SFX.coin();const id=its[pick][0];
-  if(id==='cont')startGame(savedStage());else if(id==='new')startGame(0);else if(id==='help')lobbyHelp=true;else if(id==='shop'){state='shop';stateT=0;shopSel=0;}else if(id==='fight'){state='fightsel';stateT=0;fightSel=0;}
+  if(id==='cont')startGame(savedStage());else if(id==='new')startGame(0);else if(id==='help')lobbyHelp=true;else if(id==='login'){state='login';stateT=0;loginSel=0;}else if(id==='shop'){state='shop';stateT=0;shopSel=0;}else if(id==='fight'){state='fightsel';stateT=0;fightSel=0;}
   else if(id==='map'){state='map';stateT=0;mapSel=Math.min(maxUnlocked(),savedStage());}}
 function mapPos(i){const r=Math.floor(i/10),c=i%10;return {x:112+(r%2?9-c:c)*82,y:118+r*74};}
 function updateMap(){const mx=maxUnlocked();
@@ -820,15 +849,18 @@ function drawFX(){for(const f of fx){if(f.coinPop){drawCoin(f.x-camX,f.y+14,Math
 
 function outlined(s,x,y,size,col='#fff',align='center'){ctx.font='bold '+size+'px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';ctx.textAlign=align;ctx.lineWidth=Math.max(3,size/6);ctx.strokeStyle='#000';ctx.strokeText(s,x,y);ctx.fillStyle=col;ctx.fillText(s,x,y);ctx.textAlign='left';}
 
+function drawTopBtns(){[['⏸ 멈춤',VW-168],['🏠 나가기',VW-103]].forEach(([t,x])=>{ctx.fillStyle='#ffffffdd';ctx.fillRect(x,4,62,24);ctx.strokeStyle='#2a1a0a';ctx.lineWidth=2;ctx.strokeRect(x,4,62,24);
+  ctx.font='bold 12px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';ctx.textAlign='center';ctx.fillStyle='#2a1a0a';ctx.fillText(t,x+31,21);ctx.textAlign='left';});}
 function drawHUD(){ctx.fillStyle='#0004';ctx.fillRect(0,0,VW,32);
   outlined('점수 '+String(score).padStart(7,'0'),16,25,18,'#fff','left');
   drawCoin(262,18,Math.floor(frame/8),26);outlined('x'+String(coins).padStart(2,'0'),280,25,18,'#ffd400','left');
   outlined('목숨 ❤️ 무한',370,25,18,'#f88','left');
-  outlined(L&&L.secretRoom?'✨ 비밀 방':'스테이지 '+(levelIdx+1)+' / '+LAST,560,25,18,'#fff','left');
-  outlined('시간 '+timeLeft,760,25,18,timeLeft<60?'#f66':'#fff','left');
+  outlined(L&&L.secretRoom?'✨ 비밀 방':'스테이지 '+(levelIdx+1)+' / '+LAST,IS_TOUCH?560:510,25,18,'#fff','left');
+  outlined('시간 '+timeLeft,IS_TOUCH?760:680,25,18,timeLeft<60?'#f66':'#fff','left');
   outlined(muted?'🔇':'🔊',930,25,16,'#fff','left');
+  if(!IS_TOUCH)drawTopBtns();
   if(P&&P.power===2&&!('ontouchstart' in window))outlined('X : 불꽃 주먹',VW-90,58,14,'#fa4');
-  if(P&&state==='play'){const r=P.comboCd>0?1-P.comboCd/comboCdMax():1;ctx.fillStyle='#0008';ctx.fillRect(14,44,150,16);ctx.fillStyle=r>=1?'#ffd23a':'#888';ctx.fillRect(16,46,146*r,12);outlined(r>=1?'H 연속펀치 준비!':'연속펀치 충전중',90,57,12,'#fff');}}
+  if(P&&state==='play'){const r=P.comboCd>0?1-P.comboCd/comboCdMax():1,gy=IS_TOUCH?84:44;ctx.fillStyle='#0008';ctx.fillRect(14,gy,150,16);ctx.fillStyle=r>=1?'#ffd23a':'#888';ctx.fillRect(16,gy+2,146*r,12);outlined(r>=1?(IS_TOUCH?'연속펀치 준비!':'H 연속펀치 준비!'):'연속펀치 충전중',90,gy+13,12,'#fff');}}
 
 function draw(){
   ctx.save();if(shake>0)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
@@ -848,7 +880,7 @@ function draw(){
   ctx.restore();ctx.restore();drawBossBar();drawHUD();
   if(state==='intro'){ctx.fillStyle='#000c';ctx.fillRect(0,0,VW,VH);outlined('스테이지 '+L.name,VW/2,VH/2-20,40,'#fff');outlined('근육리오   목숨 ❤️ 무한',VW/2,VH/2+40,28,'#f88');if(L.arena)outlined(L.final?'마지막 결전! 공주를 구하자!':'보스 스테이지!',VW/2,VH/2+90,24,'#ff8');}
   if(state==='clear'&&stateT>30)outlined('스테이지 클리어!',VW/2,VH/2-40,46,'#ffe14a');
-  if(paused&&state==='play'){ctx.fillStyle='#0008';ctx.fillRect(0,0,VW,VH);outlined('일시정지',VW/2,VH/2-10,40);outlined('P : 계속하기    ESC : 로비로',VW/2,VH/2+36,20,'#ccc');}
+  if(paused&&state==='play'){ctx.fillStyle='#0008';ctx.fillRect(0,0,VW,VH);outlined('일시정지',VW/2,VH/2-10,40);outlined(IS_TOUCH?'화면을 누르면 계속 · 🏠 로비로':'P : 계속하기    ESC : 로비로',VW/2,VH/2+36,20,'#ccc');}
   if(state==='gameover'){ctx.fillStyle='#000d';ctx.fillRect(0,0,VW,VH);outlined('게임 오버',VW/2,VH/2-20,56,'#f55');outlined('점수 '+score,VW/2,VH/2+40,26);if(stateT>90)outlined('엔터 / 터치로 처음 화면',VW/2,VH/2+100,20,'#ccc');}
   if(state==='rescue'&&stateT>40)outlined('공주를 구했다!',VW/2,140,46,'#ff9ad0');
   if(state==='ending')drawEnding();
@@ -875,19 +907,24 @@ function drawTitle(){
     ctx.fillStyle='#0008';ctx.fillRect(b.x+4,b.y+5,b.w,b.h);
     ctx.fillStyle=sel?'#ffcf3a':'#fff';ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle=sel?'#c47a08':'#9aa';ctx.fillRect(b.x,b.y+b.h-6,b.w,6);
     ctx.strokeStyle='#2a1a0a';ctx.lineWidth=3;ctx.strokeRect(b.x,b.y,b.w,b.h);
-    ctx.font='bold 22px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';ctx.textAlign='center';ctx.fillStyle='#2a1a0a';ctx.fillText(label,b.x+b.w/2,b.y+27);ctx.textAlign='left';
+    ctx.font='bold 22px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';ctx.textAlign='center';ctx.fillStyle='#2a1a0a';ctx.fillText(label,b.x+b.w/2,b.y+25);ctx.textAlign='left';
     if(sel){drawCoin(b.x-26,b.y+24,Math.floor(frame/6),28);drawCoin(b.x+b.w+26,b.y+24,Math.floor(frame/6)+3,28);}});
-  outlined('↑ ↓ 고르기   엔터 / 스페이스 결정   (화면을 눌러도 돼요)',VW/2,VH-14,14,'#fff');
+  outlined(IS_TOUCH?'버튼을 눌러서 골라요':'↑ ↓ 고르기   엔터 / 스페이스 결정   (화면을 눌러도 돼요)',VW/2,VH-14,14,'#fff');
   ctx.fillStyle='#fff';ctx.fillRect(VW-224,12,210,38);ctx.strokeStyle='#2a1a0a';ctx.lineWidth=3;ctx.strokeRect(VW-224,12,210,38);
   ctx.font='bold 16px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';ctx.textAlign='center';ctx.fillStyle='#2a1a0a';ctx.fillText(NET.user?'👤 '+NET.user.name.slice(0,10):'👤 로그인 / 게스트',VW-119,37);ctx.textAlign='left';
   drawCoin(28,30,Math.floor(frame/8),26);outlined(String(coins),46,40,20,'#ffd23a','left');
   if(lobbyHelp)drawHelp();}
-function drawHelp(){ctx.fillStyle='#000c';ctx.fillRect(0,0,VW,VH);ctx.fillStyle='#fff8e8';ctx.fillRect(120,40,VW-240,VH-80);ctx.strokeStyle='#5a3a10';ctx.lineWidth=6;ctx.strokeRect(120,40,VW-240,VH-80);
+function drawHelp(){if(IS_TOUCH)return drawHelpTouch();ctx.fillStyle='#000c';ctx.fillRect(0,0,VW,VH);ctx.fillStyle='#fff8e8';ctx.fillRect(120,40,VW-240,VH-80);ctx.strokeStyle='#5a3a10';ctx.lineWidth=6;ctx.strokeRect(120,40,VW-240,VH-80);
   outlined('조작법',VW/2,86,32,'#ffcf3a');
   const L_=[['← → / A D','이동  (Shift 누르면 달리기)'],['스페이스 / ↑','점프'],['F','펀치 — 몬스터는 펀치로 잡아요'],['H','연속 펀치 2번 (쿨타임)'],['K','발차기 — 펀치보다 멀리 뻥! 몬스터가 날아가요'],['↓ / S','엉덩이 찍기 — 뛰어올라 쾅! 주변 몬스터와 블록 부수기'],['X','불꽃 주먹 (불꽃 장갑 있을 때)'],['높은 벽','펀치 3번이면 와르르 — 가끔 비밀 방 문이 나와요!'],['P / ESC','일시정지  ·  일시정지 중 ESC는 로비로']];
   ctx.font='bold 17px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
   L_.forEach(([k,v],i)=>{ctx.fillStyle='#c0392b';ctx.fillText(k,170,130+i*36);ctx.fillStyle='#2a1a0a';ctx.fillText(v,350,130+i*36);});
   outlined('아무 키나 누르면 닫혀요',VW/2,VH-60,15,'#fff');}
+function drawHelpTouch(){ctx.fillStyle='#000c';ctx.fillRect(0,0,VW,VH);ctx.fillStyle='#fff8e8';ctx.fillRect(120,40,VW-240,VH-80);ctx.strokeStyle='#5a3a10';ctx.lineWidth=6;ctx.strokeRect(120,40,VW-240,VH-80);
+  outlined('휴대폰 조작법',VW/2,86,32,'#ffcf3a');
+  const L_=[['조이스틱','좌우로 밀면 이동 (끝까지 밀면 달리기)'],['조이스틱 ↑ / 점프','점프'],['조이스틱 ↓','엉덩이 찍기 — 쾅!'],['펀치','펀치 — 몬스터는 펀치로 잡아요'],['연속 펀치','2번 연속 펀치 (쿨타임)'],['발차기','멀리 뻥!'],['불꽃','불꽃 주먹 (불꽃 장갑 있을 때)'],['⏸ / 🏠','일시정지 / 로비로']];
+  ctx.font='bold 18px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';L_.forEach(([k,v],i)=>{ctx.fillStyle='#c0392b';ctx.fillText(k,180,134+i*38);ctx.fillStyle='#2a1a0a';ctx.fillText(v,340,134+i*38);});
+  outlined('화면을 누르면 닫혀요',VW/2,VH-60,15,'#fff');}
 function drawMap(){drawSky();ctx.fillStyle='#0006';ctx.fillRect(0,0,VW,VH);
   outlined('🗺 스테이지 지도',VW/2,52,32,'#ffe14a');
   ctx.fillStyle='#fff';ctx.fillRect(14,14,120,40);ctx.strokeStyle='#2a1a0a';ctx.lineWidth=3;ctx.strokeRect(14,14,120,40);
@@ -948,10 +985,19 @@ async function netInit(){
   try{NET.status='서버 연결 중...';const v='https://www.gstatic.com/firebasejs/10.12.2/';
     await loadScript(v+'firebase-app-compat.js');await loadScript(v+'firebase-auth-compat.js');await loadScript(v+'firebase-database-compat.js');
     firebase.initializeApp(FIREBASE_CONFIG);NET.auth=firebase.auth();NET.db=firebase.database();NET.ready=true;NET.status='서버 연결됨';
+    NET.auth.getRedirectResult().then(r=>{if(r&&r.user)NET.status='구글 로그인 성공!';}).catch(e=>{NET.status='로그인 실패: '+(e.code||'');});
     NET.auth.onAuthStateChanged(u=>{if(u){NET.user={uid:u.uid,name:u.displayName||('게스트'+u.uid.slice(0,4)),guest:u.isAnonymous};cloudLoad();}else NET.user=null;});
   }catch(e){NET.status='서버 연결 실패';console.error(e);}}
 async function loginGoogle(){if(NET.mock){return loginGuest('구글친구');}
-  try{await NET.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());}catch(e){NET.status='로그인 실패: '+(e.code||'');}}
+  const prov=new firebase.auth.GoogleAuthProvider();prov.setCustomParameters({prompt:'select_account'});NET.status='구글 로그인 창을 여는 중...';
+  // 휴대폰이나 앱 안 브라우저는 팝업이 막히는 경우가 많아서 페이지 이동 방식으로
+  const inApp=/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
+  if(inApp){NET.status='카카오톡 같은 앱 안에서는 구글 로그인이 안 돼요. 크롬이나 사파리로 열어 주세요 (게스트는 돼요)';return;}
+  try{if(IS_TOUCH){await NET.auth.signInWithRedirect(prov);return;}
+    await NET.auth.signInWithPopup(prov);}
+  catch(e){const c=e.code||'';
+    if(/popup-blocked|popup-closed-by-user|cancelled-popup|operation-not-supported/.test(c)){try{await NET.auth.signInWithRedirect(prov);return;}catch(e2){NET.status='로그인 실패: '+(e2.code||'');return;}}
+    NET.status=c==='auth/unauthorized-domain'?'이 주소는 파이어베이스에 등록이 안 돼 있어요':'로그인 실패: '+c;}}
 async function loginGuest(nm){if(NET.mock){NET.user={uid:'u'+Math.random().toString(36).slice(2,8),name:nm||('게스트'+Math.floor(1000+Math.random()*9000)),guest:!nm};sessionStorage.setItem('mockUser',JSON.stringify(NET.user));cloudLoad();return;}
   try{await NET.auth.signInAnonymously();}catch(e){NET.status='게스트 로그인 실패: '+(e.code||'');}}
 async function logout(){if(NET.mock){NET.user=null;sessionStorage.removeItem('mockUser');return;}try{await NET.auth.signOut();}catch(e){}}
@@ -967,7 +1013,7 @@ function cloudSaveNow(){if(!NET.user||!NET.ready)return;try{DB.set('users/'+NET.
 netInit();
 // ---- 로그인 화면 ----
 let loginSel=0;
-function loginItems(){const a=[];if(NET.user)a.push(['out','로그아웃']);else{a.push(['google','🔑 구글로 로그인']);a.push(['guest','👤 게스트로 하기']);}a.push(['back','◀ 로비로']);return a;}
+function loginItems(){const a=[];if(NET.user){if(NET.user.guest)a.push(['link','🔑 구글 계정으로 바꾸기']);a.push(['out','로그아웃']);}else{a.push(['google','🔑 구글로 로그인']);a.push(['guest','👤 게스트로 하기']);}a.push(['back','◀ 로비로']);return a;}
 function updateLogin(){const its=loginItems();if(loginSel>=its.length)loginSel=0;
   if(pressed.back){state='title';stateT=0;return;}
   if(pressed.mUp)loginSel=(loginSel+its.length-1)%its.length;if(pressed.mDown)loginSel=(loginSel+1)%its.length;
@@ -976,7 +1022,7 @@ function updateLogin(){const its=loginItems();if(loginSel>=its.length)loginSel=0
   if(pick<0)return;SFX.coin();const id=its[pick][0];
   if(id==='back'){state='title';stateT=0;return;}
   if(!NET.ready){NET.status=NET.status||'서버 준비가 안 됐어요';SFX.bump();return;}
-  if(id==='google')loginGoogle();else if(id==='guest')loginGuest();else if(id==='out')logout();}
+  if(id==='google'||id==='link')loginGoogle();else if(id==='guest')loginGuest();else if(id==='out')logout();}
 function drawLogin(){drawSky();ctx.fillStyle='#0007';ctx.fillRect(0,0,VW,VH);
   outlined('👤 로그인',VW/2,90,46,'#ffe14a');
   outlined(NET.user?('안녕, '+NET.user.name+'!'+(NET.user.guest?'  (게스트)':'')):'로그인하면 코인·상점·스테이지가 서버에 저장돼요',VW/2,140,20,'#fff');
@@ -1195,7 +1241,7 @@ function updateFight(){
   // 몸이 겹치지 않게
   const a=FG.p[0],b=FG.p[1],dx=b.x-a.x;if(Math.abs(dx)<46&&Math.abs(a.y-b.y)<80){const push=(46-Math.abs(dx))/2,s_=dx>=0?1:-1;a.x-=push*s_;b.x+=push*s_;a.x=Math.max(40,Math.min(VW-40,a.x));b.x=Math.max(40,Math.min(VW-40,b.x));}
 }
-function fightSelItems(){return [['2p','👫 같은 컴퓨터로 2인 대전'],['online','🌐 온라인 대전 (방 코드)'],['cpu','🤖 컴퓨터랑 대전'],['back','◀ 로비로']];}
+function fightSelItems(){if(IS_TOUCH)return [['online','🌐 온라인 대전 (방 코드)'],['cpu','🤖 컴퓨터랑 대전'],['back','◀ 로비로']];return [['2p','👫 같은 컴퓨터로 2인 대전'],['online','🌐 온라인 대전 (방 코드)'],['cpu','🤖 컴퓨터랑 대전'],['back','◀ 로비로']];}
 function updateFightSel(){const its=fightSelItems();
   if(pressed.back){state='title';stateT=0;return;}
   if(pressed.mUp)fightSel=(fightSel+its.length-1)%its.length;if(pressed.mDown)fightSel=(fightSel+1)%its.length;
@@ -1245,14 +1291,15 @@ function drawFight(){drawSky();drawGroundStrip(FLOOR);
     outlined('🏆 '+(FG.mode==='online'?(FG.names?FG.names[wi]:'')+(wi===FG.me?' (나)':''):FG.mode==='cpu'?(wi?'컴퓨터':'1P'):(wi?'2P':'1P'))+' 승리! 🏆',VW/2,170,56,'#ffe14a');outlined(FSET[FG.p[wi].ch].name+' 최고!',VW/2,230,28,'#fff');
     [['다시 하기 (엔터)',VW/2-230],['로비로 (ESC)',VW/2+10]].forEach(([t,x])=>{ctx.fillStyle='#fff';ctx.fillRect(x,360,220,50);ctx.strokeStyle='#2a1a0a';ctx.lineWidth=3;ctx.strokeRect(x,360,220,50);
       ctx.font='bold 20px sans-serif';ctx.textAlign='center';ctx.fillStyle='#2a1a0a';ctx.fillText(t,x+110,392);ctx.textAlign='left';});}
+  if(!IS_TOUCH)drawTopBtns();
   if(FG.left)outlined('친구가 나갔어요 · ESC 로비로',VW/2,VH/2+90,26,'#fc8');
-  if(FG.phase!=='over')outlined(FG.mode==='2p'?'1P: A D W S F G      2P: ← → ↑ ↓ K L      뒤로 걸으면 막기 · ESC 로비':'← → 이동 · ↑ 점프 · ↓ 내려찍기 · F 펀치 · K 발차기 · 뒤로 걸으면 막기 · ESC 로비',VW/2,VH-12,14,'#fff');}
+  if(FG.phase!=='over'&&!IS_TOUCH)outlined(FG.mode==='2p'?'1P: A D W S F G      2P: ← → ↑ ↓ K L      뒤로 걸으면 막기 · ESC 로비':'← → 이동 · ↑ 점프 · ↓ 내려찍기 · F 펀치 · K 발차기 · 뒤로 걸으면 막기 · ESC 로비',VW/2,VH-12,14,'#fff');}
 
 // ---------- 루프 ----------
 let last=performance.now(),acc=0;
 function loop(now){acc+=Math.min(100,now-last)*(window.__speed||1);last=now;
   while(acc>=1000/60){if(window.__bot)window.__bot();update();for(const k in pressed)delete pressed[k];for(const k in rawP)delete rawP[k];acc-=1000/60;}
-  draw();requestAnimationFrame(loop);}
+  draw();updateTouchUI();requestAnimationFrame(loop);}
 requestAnimationFrame(loop);
 window.__game={get grid(){return grid},get camX(){return camX},get enemies(){return enemies},get levelIdx(){return levelIdx},get state(){return state},get P(){return P},get boss(){return boss},loadLevel,setState:s=>{state=s;stateT=0;},get L(){return L},keys,pressed};
 </script>
